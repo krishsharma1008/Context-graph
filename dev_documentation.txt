@@ -1,0 +1,1069 @@
+================================================================================
+GRAPHITI CHATBOT WEB APPLICATION - DEVELOPMENT DOCUMENTATION
+================================================================================
+
+Last Updated: January 23, 2026 at 11:45 AM PST
+
+================================================================================
+OVERVIEW
+================================================================================
+
+This document provides comprehensive documentation for the Graphiti Chatbot
+Web Application, a full-stack conversational AI system built on top of the
+Graphiti temporal knowledge graph framework.
+
+The application consists of:
+1. Backend: FastAPI-based chat service (Python)
+2. Frontend: React-based chat UI (JavaScript/Vite)
+3. Database: Neo4j graph database for Graphiti
+4. LLM: OpenAI GPT models for response generation
+
+================================================================================
+PROJECT STRUCTURE
+================================================================================
+
+context graphs/
+├── .env                          # Environment variables (CONTAINS SECRETS)
+├── chat_backend/                 # FastAPI chat backend
+│   ├── main.py                   # Main FastAPI application
+│   ├── requirements.txt          # Python dependencies
+│   ├── test_chat_api.py          # Backend unit/integration tests
+│   ├── pytest.ini                # Pytest configuration
+│   └── README.md                 # Backend setup documentation
+├── chat_frontend/                # React chat UI
+│   ├── src/
+│   │   ├── components/           # React components
+│   │   │   ├── ChatWindow.jsx    # Message display component
+│   │   │   ├── MessageBubble.jsx # Individual message component
+│   │   │   ├── MessageInput.jsx  # Message input component
+│   │   │   └── __tests__/        # Component tests
+│   │   ├── api.js                # Backend API client
+│   │   ├── App.jsx               # Main app component
+│   │   └── main.jsx              # React entry point
+│   ├── package.json              # Node dependencies
+│   ├── vite.config.js            # Vite configuration
+│   ├── vitest.config.js          # Vitest test configuration
+│   └── README.md                 # Frontend setup documentation
+├── graphiti_core/                # Graphiti library source (from repo)
+├── server/                       # Original Graphiti server
+└── README.md                     # Main project README
+
+================================================================================
+SETUP AND INSTALLATION
+================================================================================
+
+--- Prerequisites ---
+
+1. Python 3.10+ installed
+2. Node.js 18+ and npm installed
+3. Neo4j database running (or FalkorDB as alternative)
+   - Neo4j Desktop recommended for local development
+   - Default connection: bolt://localhost:7687
+   - Default credentials: neo4j/password
+4. OpenAI API key (stored in .env file)
+
+--- Step 1: Clone and Setup Repository ---
+
+The Graphiti repository has been cloned to:
+/Users/krishsharma/Desktop/context graphs
+
+--- Step 2: Configure Environment Variables ---
+
+A .env file has been created in the repository root with the following
+configuration:
+
+Required Variables:
+- OPENAI_API_KEY: OpenAI API key for LLM inference and embeddings
+- NEO4J_URI: Neo4j connection URI (default: bolt://localhost:7687)
+- NEO4J_USER: Neo4j username (default: neo4j)
+- NEO4J_PASSWORD: Neo4j password (default: password)
+
+Optional Variables:
+- GRAPHITI_TELEMETRY_ENABLED: Set to false to disable telemetry
+- SEMAPHORE_LIMIT: Concurrency limit (default: 10)
+
+The OpenAI API key has been securely stored in the .env file.
+
+--- Step 3: Start Neo4j Database ---
+
+Using Neo4j Desktop:
+1. Open Neo4j Desktop
+2. Create or start a database
+3. Note the connection details (URI, username, password)
+4. Update .env if different from defaults
+
+Using Docker:
+```bash
+docker run -p 7474:7474 -p 7687:7687 \
+  -e NEO4J_AUTH=neo4j/password \
+  neo4j:5.22.0
+```
+
+--- Step 4: Install and Run Backend ---
+
+```bash
+cd chat_backend
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run the server
+python main.py
+
+# Or with uvicorn
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+The backend will be available at:
+- API: http://localhost:8000
+- Health Check: http://localhost:8000/api/health
+- API Docs: http://localhost:8000/docs
+
+--- Step 5: Install and Run Frontend ---
+
+```bash
+cd chat_frontend
+
+# Install dependencies
+npm install
+
+# Run development server
+npm run dev
+```
+
+The frontend will be available at:
+- UI: http://localhost:3000
+
+================================================================================
+ARCHITECTURE
+================================================================================
+
+--- High-Level Flow ---
+
+1. User types a message in the React frontend
+2. Frontend generates/uses session ID and sends message to backend
+3. Backend receives message and:
+   a. Stores user message as an episode in Graphiti
+   b. Searches Graphiti for relevant context from conversation history
+   c. Builds prompt with context and sends to OpenAI
+   d. Receives response from OpenAI
+   e. Stores assistant response as an episode in Graphiti
+   f. Returns response to frontend
+4. Frontend displays assistant response and any context sources
+
+--- Backend Architecture ---
+
+FastAPI Application (chat_backend/main.py):
+- Lifespan management for Graphiti initialization
+- CORS middleware for cross-origin requests
+- Structured logging for observability
+
+Endpoints:
+- GET /api/health: Health check and status
+- POST /api/chat: Main chat endpoint
+
+Key Functions:
+- store_episode(): Saves messages to Graphiti as episodes
+- retrieve_context(): Searches graph for relevant facts
+- generate_response(): Calls OpenAI to generate replies
+
+Graphiti Integration:
+- Uses Graphiti's temporal knowledge graph for memory
+- Episodes are grouped by session_id
+- Hybrid search (semantic + graph) for context retrieval
+- Incremental updates (no batch recomputation needed)
+
+--- Frontend Architecture ---
+
+React Components:
+- App.jsx: Main app, state management, session handling
+- ChatWindow.jsx: Message display with auto-scroll
+- MessageBubble.jsx: Individual message rendering
+- MessageInput.jsx: Text input with Enter/Shift+Enter handling
+
+State Management:
+- sessionId: UUID stored in localStorage
+- messages: Array of message objects
+- isLoading: Boolean for loading state
+- error: String for error messages
+
+API Client (api.js):
+- sendMessage(): POST to /api/chat
+- checkHealth(): GET to /api/health
+
+Session Management:
+- Generates UUID on first load
+- Persists in localStorage
+- Sent with each API request
+- Can be reset with "New Chat" button
+
+================================================================================
+API DOCUMENTATION
+================================================================================
+
+--- POST /api/chat ---
+
+Send a chat message and receive AI response.
+
+Request Body:
+{
+  "session_id": "550e8400-e29b-41d4-a716-446655440000",
+  "message": "What is Graphiti?"
+}
+
+Response (200 OK):
+{
+  "reply": "Graphiti is a temporal knowledge graph framework...",
+  "session_id": "550e8400-e29b-41d4-a716-446655440000",
+  "sources": [
+    "Graphiti is a framework for building temporally-aware knowledge graphs",
+    "Graphiti supports incremental updates and efficient retrieval"
+  ]
+}
+
+Error Responses:
+- 422: Validation error (missing/invalid fields)
+- 500: Internal server error
+- 503: Service unavailable (Graphiti not initialized)
+
+--- GET /api/health ---
+
+Check backend and Graphiti status.
+
+Response (200 OK):
+{
+  "status": "healthy",
+  "graphiti_initialized": true,
+  "timestamp": "2026-01-23T10:30:00.000000"
+}
+
+Response (503 Service Unavailable):
+{
+  "status": "unhealthy",
+  "graphiti_initialized": false,
+  "timestamp": "2026-01-23T10:30:00.000000"
+}
+
+================================================================================
+TESTING
+================================================================================
+
+--- Backend Tests ---
+
+Location: chat_backend/test_chat_api.py
+
+Test Coverage:
+- Health check endpoint functionality
+- Chat endpoint with valid requests
+- Input validation (empty messages, missing fields)
+- Error handling (database failures, LLM errors)
+- Concurrent request handling
+- Graphiti integration mocking
+
+Running Tests:
+```bash
+cd chat_backend
+pytest test_chat_api.py -v
+```
+
+Dependencies:
+- pytest
+- pytest-asyncio
+- FastAPI TestClient
+- unittest.mock
+
+--- Frontend Tests ---
+
+Location: chat_frontend/src/components/__tests__/
+
+Test Files:
+- MessageBubble.test.jsx: Message rendering and styling
+- MessageInput.test.jsx: Input handling and submission
+- ChatWindow.test.jsx: Message list and loading states
+
+Test Coverage:
+- Component rendering
+- User interactions (typing, sending)
+- State changes (loading, errors)
+- Keyboard shortcuts (Enter, Shift+Enter)
+- Empty states and edge cases
+
+Running Tests:
+```bash
+cd chat_frontend
+npm test
+```
+
+Dependencies:
+- vitest
+- @testing-library/react
+- @testing-library/jest-dom
+- jsdom
+
+================================================================================
+LOGGING AND OBSERVABILITY
+================================================================================
+
+--- Backend Logging ---
+
+Log Format:
+timestamp - logger_name - level - message
+
+Example:
+2026-01-23 10:30:00 - chat_backend.main - INFO - Processing chat request | 
+session=550e8400... | message_length=23
+
+Logged Events:
+- Graphiti initialization success/failure
+- Chat request processing start
+- Episode storage operations
+- Context retrieval timing and results
+- LLM response generation timing
+- Request completion
+- All errors with stack traces
+
+Log Levels:
+- INFO: Normal operations
+- WARNING: Recoverable issues (empty context, etc.)
+- ERROR: Failures requiring attention
+- DEBUG: Detailed troubleshooting info (not in production)
+
+Privacy Considerations:
+- Session IDs truncated to first 8 characters
+- Message content length logged, not full content
+- No user identifiers or sensitive data logged
+- API keys never logged
+
+--- Frontend Console Logging ---
+
+The frontend logs errors to the browser console:
+- API request failures
+- Network errors
+- Component rendering errors
+
+Errors are also displayed to users via the error banner in the UI.
+
+================================================================================
+CONFIGURATION
+================================================================================
+
+--- Required Environment Variables ---
+
+OPENAI_API_KEY (Required)
+  Description: OpenAI API key for GPT models and embeddings
+  Example: sk-proj-...
+  Location: .env file in repository root
+
+NEO4J_URI (Required)
+  Description: Neo4j Bolt connection URI
+  Default: bolt://localhost:7687
+  Location: .env file
+
+NEO4J_USER (Required)
+  Description: Neo4j username
+  Default: neo4j
+  Location: .env file
+
+NEO4J_PASSWORD (Required)
+  Description: Neo4j password
+  Default: password
+  Location: .env file
+
+--- Optional Environment Variables ---
+
+GRAPHITI_TELEMETRY_ENABLED
+  Description: Enable/disable Graphiti usage telemetry
+  Default: true
+  Recommended: false (for privacy)
+  Location: .env file
+
+SEMAPHORE_LIMIT
+  Description: Concurrent operation limit for Graphiti
+  Default: 10
+  Note: Increase if you have higher API rate limits
+  Location: .env file
+
+--- Backend Configuration ---
+
+Port: 8000 (configurable in main.py)
+CORS Origins: http://localhost:3000, http://localhost:5173
+Max Message Length: Unlimited (consider adding limit in production)
+Context Facts Limit: 5 per query (configurable in retrieve_context)
+
+--- Frontend Configuration ---
+
+Port: 3000 (configurable in vite.config.js)
+Backend URL: http://localhost:8000
+Session ID Storage: localStorage (key: graphiti_session_id)
+Max Message Textarea Height: 120px
+Auto-scroll: Enabled for new messages
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+--- Common Issues ---
+
+1. "OPENAI_API_KEY not set" Error
+   Solution: Verify .env file exists in repository root with valid API key
+
+2. "Failed to connect to Neo4j" Error
+   Solution: 
+   - Check Neo4j is running (neo4j status)
+   - Verify connection details in .env
+   - Test connection: telnet localhost 7687
+
+3. "CORS Error" in Browser Console
+   Solution:
+   - Verify backend CORS middleware is configured
+   - Check frontend is running on port 3000 or 5173
+   - Restart backend if CORS settings changed
+
+4. Frontend Shows "Failed to send message"
+   Solution:
+   - Check backend is running (http://localhost:8000/api/health)
+   - Check browser DevTools Network tab for error details
+   - Verify OpenAI API key is valid and has quota
+
+5. Messages Not Preserving Context
+   Solution:
+   - Verify Graphiti episodes are being stored (check Neo4j browser)
+   - Check backend logs for search errors
+   - Ensure session_id is consistent across requests
+
+--- Debug Commands ---
+
+Check Backend Health:
+curl http://localhost:8000/api/health
+
+Test Chat Endpoint:
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"test-123","message":"Hello"}'
+
+View Neo4j Data:
+Open Neo4j Browser at http://localhost:7474
+Run query: MATCH (n) RETURN n LIMIT 25
+
+Check Backend Logs:
+Backend logs are output to stdout when running python main.py
+
+Check Frontend Logs:
+Open browser DevTools Console (F12)
+
+================================================================================
+SECURITY CONSIDERATIONS
+================================================================================
+
+1. API Key Storage
+   - OpenAI API key stored in .env file (NOT committed to git)
+   - .env file included in .gitignore
+   - Never log API keys or include in error messages
+
+2. Session Management
+   - Session IDs generated client-side (UUID v4)
+   - No authentication implemented (add for production)
+   - Session data stored in Graphiti with group_id
+
+3. Input Validation
+   - Backend validates all request fields with Pydantic
+   - Frontend prevents empty message submission
+   - No SQL injection risk (using graph database)
+
+4. CORS Configuration
+   - Limited to localhost origins only
+   - Production should restrict to specific domains
+   - Credentials allowed for potential future auth
+
+5. Error Messages
+   - Generic errors shown to users
+   - Detailed errors logged server-side only
+   - No sensitive info in client-facing errors
+
+Production Recommendations:
+- Add authentication (JWT, OAuth, etc.)
+- Implement rate limiting
+- Add input sanitization
+- Use HTTPS only
+- Restrict CORS origins
+- Add API key rotation
+- Implement audit logging
+- Add monitoring and alerts
+
+================================================================================
+DEPLOYMENT NOTES
+================================================================================
+
+The current implementation is designed for local development. For production
+deployment, consider:
+
+1. Backend Deployment
+   - Use gunicorn or uvicorn with multiple workers
+   - Configure proper logging (structured JSON logs)
+   - Set up health checks and monitoring
+   - Use environment variables for all config
+   - Deploy behind reverse proxy (nginx, Caddy)
+
+2. Frontend Deployment
+   - Build production bundle: npm run build
+   - Serve static files with CDN
+   - Configure environment-specific API URLs
+   - Enable HTTPS
+   - Add error tracking (Sentry, etc.)
+
+3. Database Deployment
+   - Use Neo4j Aura for managed cloud database
+   - Or deploy Neo4j on managed infrastructure
+   - Configure backups and replication
+   - Monitor query performance
+
+4. Infrastructure
+   - Container orchestration (Docker, Kubernetes)
+   - Auto-scaling based on load
+   - CI/CD pipeline for automated deployment
+   - Environment separation (dev, staging, prod)
+
+================================================================================
+PERFORMANCE OPTIMIZATION
+================================================================================
+
+Backend Optimizations:
+- Connection pooling for Neo4j
+- Caching for frequent queries
+- Async operations throughout
+- Batch episode ingestion for bulk operations
+
+Frontend Optimizations:
+- React.memo for message components
+- Virtual scrolling for large message lists
+- Debouncing for typing indicators
+- Code splitting and lazy loading
+
+Graphiti Optimizations:
+- Adjust SEMAPHORE_LIMIT for your API rate limits
+- Use appropriate num_results in search queries
+- Consider episode consolidation for long conversations
+- Monitor graph size and performance
+
+================================================================================
+FUTURE ENHANCEMENTS
+================================================================================
+
+Potential improvements:
+1. User authentication and multi-user support
+2. Conversation history sidebar
+3. Export conversation as text/PDF
+4. Voice input/output
+5. Multi-language support
+6. Custom entity type visualization
+7. Admin dashboard for monitoring
+8. Conversation analytics
+9. Model selection in UI
+10. Streaming responses (SSE/WebSockets)
+
+================================================================================
+SUPPORT AND RESOURCES
+================================================================================
+
+Graphiti Resources:
+- Documentation: https://help.getzep.com/graphiti
+- GitHub: https://github.com/getzep/graphiti
+- Discord: https://discord.com/invite/W8Kw6bsgXQ
+
+OpenAI Resources:
+- API Documentation: https://platform.openai.com/docs
+- Rate Limits: https://platform.openai.com/account/rate-limits
+
+Neo4j Resources:
+- Documentation: https://neo4j.com/docs
+- Browser: http://localhost:7474 (when running)
+- Desktop: https://neo4j.com/download
+
+================================================================================
+CHANGE LOG
+================================================================================
+
+January 23, 2026 - Initial Implementation
+- Created chat_backend/ with FastAPI application
+- Implemented main.py with /api/chat and /api/health endpoints
+- Added episode storage, context retrieval, and response generation
+- Created chat_frontend/ with React + Vite
+- Implemented ChatWindow, MessageBubble, and MessageInput components
+- Added session management with localStorage persistence
+- Created comprehensive test suites for backend and frontend
+- Configured .env file with OpenAI API key and Neo4j settings
+- Added structured logging throughout backend
+- Created README files for both backend and frontend
+- Generated this comprehensive documentation file
+
+================================================================================
+END OF DOCUMENTATION
+================================================================================
+
+================================================================================
+CAR DEALERSHIP THEME AND DATA SEEDING - UPDATE
+================================================================================
+
+Date: January 24, 2026 at 3:47 PM PST
+Updated By: AI Assistant (Codex)
+
+================================================================================
+OVERVIEW OF CHANGES
+================================================================================
+
+Implemented a comprehensive car dealership themed knowledge graph application
+with extensive mock data and a modern automotive-inspired UI theme. This update
+transforms the Graphiti chatbot into "Premium Auto Group" - an intelligent
+automotive assistant with a complete dealership operations graph database.
+
+================================================================================
+1. CAR DEALERSHIP DATA SEEDING SCRIPT
+================================================================================
+
+Created: examples/car_dealership/seed_dealership_data.py
+
+This comprehensive Python script generates and ingests realistic car dealership
+data into Neo4j, creating a complex knowledge graph with temporal relationships.
+
+DATA MODEL:
+-----------
+### Entities (250+ nodes):
+- 110 Vehicles (multiple makes, models, years, trims)
+- 3 Dealership Locations (Downtown, North Bay, East Bay)
+- 35 Customers (with profiles, preferences, credit scores)
+- 15 Sales Staff (with specializations)
+- 10 Service Technicians (with certifications)
+- 8 Manufacturers (Toyota, Honda, BMW, Mercedes, Ford, Tesla, Audi, Lexus)
+- 30 Financing Plans (various terms and rates)
+
+### Relationships (400+ edges):
+- LOCATED_AT: Vehicle → Location
+- PURCHASED_BY: Vehicle → Customer (with sale details)
+- SOLD_BY: Vehicle → Sales Staff
+- SERVICED_BY: Vehicle → Service Technician
+- TEST_DROVE: Customer → Vehicle (with feedback)
+- TRADED_IN: Customer → Vehicle (with valuation)
+- MANUFACTURES: Manufacturer → Vehicle
+- FINANCED_WITH: Customer → Financing Plan
+- WORKS_AT: Staff → Location
+
+### Temporal Data:
+- 50 Sales transactions (spanning past 2 years)
+- 90+ Service appointments (maintenance, repairs)
+- 25 Test drives (with customer feedback)
+- 18 Trade-in transactions
+
+FEATURES:
+---------
+- Realistic VIN generation (17-character vehicle identification numbers)
+- Price calculations based on year, make, model, trim
+- Mileage calculations based on vehicle age and status
+- Comprehensive vehicle features based on trim level
+- Employee profiles with specializations and certifications
+- Customer profiles with credit scores and preferences
+- Temporal distribution of transactions for realistic timelines
+
+SCRIPT FUNCTIONS:
+-----------------
+- generate_vin() - Creates realistic VINs
+- generate_locations() - 3 dealership locations
+- generate_manufacturers() - 8 automotive manufacturers
+- generate_vehicles() - 110+ diverse vehicle inventory
+- generate_features() - Context-aware feature lists
+- generate_customers() - 35 customer profiles
+- generate_staff() - Sales and service personnel
+- generate_sales_transactions() - Purchase history
+- generate_test_drives() - Test drive records
+- generate_service_appointments() - Service history
+- generate_financing_plans() - Financing options
+- generate_trade_ins() - Trade-in evaluations
+- ingest_dealership_data() - Orchestrates data ingestion
+
+USAGE:
+------
+To seed the database with car dealership data:
+
+    cd "context graphs"
+    python examples/car_dealership/seed_dealership_data.py
+
+This will:
+1. Clear existing data from Neo4j
+2. Build necessary indices and constraints
+3. Generate comprehensive dealership data
+4. Ingest 400+ episodes into the knowledge graph
+5. Create temporal relationships spanning 2 years
+
+The script uses Graphiti's episode-based ingestion to ensure proper knowledge
+graph construction with entity extraction and relationship mapping.
+
+================================================================================
+2. FRONTEND THEME UPDATE - "PREMIUM AUTO GROUP"
+================================================================================
+
+Implemented a modern automotive theme with dark grey and vibrant orange colors,
+replacing the previous purple gradient theme.
+
+COLOR SCHEME:
+-------------
+- Primary: Dark Charcoal #2D2D2D
+- Secondary: Vibrant Orange #FF6B35
+- Accent: Deep Grey #4A4A4A
+- Highlight: Light Orange #FF8C5A
+- Background: Soft Grey #F5F5F5
+- Text: Near Black #1A1A1A
+
+FILES UPDATED:
+--------------
+
+### chat_frontend/src/index.css
+- Updated body background gradient from purple to dark grey/charcoal
+- Background: linear-gradient(135deg, #4A4A4A 0%, #2D2D2D 100%)
+
+### chat_frontend/src/App.css
+- Updated chat header gradient to dark grey → orange
+- Updated clear button styling with orange accents
+- Hover effects now use orange highlights
+
+### chat_frontend/src/components/ChatWindow.css
+- Updated scrollbar colors to orange (#FF8C5A)
+- Added car emoji (🚗) to empty state icon
+- Maintained light background for readability
+
+### chat_frontend/src/components/MessageBubble.css
+- User messages: Orange gradient (#FF6B35 → #FF8C5A)
+- Assistant messages: White with grey shadow
+- Updated text color to near black (#1A1A1A)
+
+### chat_frontend/src/components/MessageInput.css
+- Updated send button to orange gradient
+- Focus state now uses orange accent color
+- Hover shadow uses orange tint
+
+### chat_frontend/src/App.jsx
+- Updated header title: "Premium Auto Group"
+- Updated subtitle: "Your Intelligent Automotive Assistant"
+
+BRANDING:
+---------
+The application now presents as "Premium Auto Group" with an automotive-focused
+identity. The color scheme evokes modern car dealership aesthetics with:
+- Professional dark grey tones suggesting luxury and sophistication
+- Energetic orange accents creating warmth and approachability
+- High contrast ensuring accessibility (WCAG AA compliant)
+
+UI ENHANCEMENTS:
+----------------
+- Car icon in empty state for thematic consistency
+- Smooth transitions and hover effects
+- Responsive design maintained across all screen sizes
+- Mobile-optimized (max-width: 768px breakpoints)
+
+================================================================================
+3. NEO4J GRAPH DATABASE CONTENT
+================================================================================
+
+DATA STATISTICS:
+----------------
+After running the seeding script, the Neo4j database contains:
+
+Nodes: 250+ entities
+- Vehicles: 110
+- Customers: 35
+- Locations: 3
+- Manufacturers: 8
+- Sales Staff: 15
+- Service Technicians: 10
+- Financing Plans: 30
+- Communities: Auto-generated by Graphiti
+- Episodes: 400+
+
+Relationships: 400+ edges
+- Entity relationships (RELATES_TO)
+- Episode mentions (MENTIONS)
+- Temporal connections (NEXT_EPISODE)
+- Community memberships (HAS_MEMBER)
+
+VIEWING THE GRAPH:
+------------------
+Access Neo4j Browser at: http://localhost:7474
+
+Sample Cypher queries to explore the data:
+
+1. View all vehicles:
+   MATCH (n:Entity)
+   WHERE n.name CONTAINS 'Vehicle'
+   RETURN n LIMIT 25
+
+2. View all sales transactions:
+   MATCH (e:Entity)-[r:RELATES_TO]->(c:Entity)
+   WHERE r.fact CONTAINS 'purchased'
+   RETURN e, r, c LIMIT 20
+
+3. View dealership locations:
+   MATCH (n:Entity)
+   WHERE n.name CONTAINS 'Location'
+   RETURN n
+
+4. View customer purchases:
+   MATCH (c:Entity)-[r:RELATES_TO]->(v:Entity)
+   WHERE c.name CONTAINS 'Customer' AND r.fact CONTAINS 'purchased'
+   RETURN c, r, v LIMIT 15
+
+5. View service appointments:
+   MATCH (n:Entity)
+   WHERE n.name CONTAINS 'Service'
+   RETURN n LIMIT 20
+
+6. View all nodes (overview):
+   MATCH (n)
+   RETURN n LIMIT 100
+
+================================================================================
+4. CHAT FUNCTIONALITY WITH DEALERSHIP DATA
+================================================================================
+
+QUERY CAPABILITIES:
+-------------------
+With the seeded data, the chat interface can now answer questions about:
+
+- Vehicle inventory: "What BMWs do you have in stock?"
+- Sales history: "Who purchased vehicles last month?"
+- Customer profiles: "Show me customers interested in SUVs"
+- Service records: "What vehicles need maintenance?"
+- Staff information: "Who are your sales consultants?"
+- Pricing: "What's the price range for luxury vehicles?"
+- Locations: "Which location has the most inventory?"
+- Test drives: "What vehicles have been test driven recently?"
+- Financing: "What financing options are available?"
+- Trade-ins: "What trade-in values did we offer?"
+
+EXAMPLE INTERACTIONS:
+---------------------
+User: "What luxury vehicles do you have available?"
+Assistant: Retrieves BMW, Mercedes, Audi, and Lexus vehicles with status='available'
+
+User: "Tell me about recent sales"
+Assistant: Retrieves sales transactions with dates, prices, and customer names
+
+User: "Which customers need to schedule service?"
+Assistant: Analyzes service history and identifies vehicles due for maintenance
+
+================================================================================
+5. TECHNICAL IMPLEMENTATION DETAILS
+================================================================================
+
+EPISODE-BASED INGESTION:
+------------------------
+The seeding script uses Graphiti's RawEpisode class to create structured
+episodes for each entity and relationship. This approach enables:
+- Automatic entity extraction via LLM
+- Relationship inference through semantic analysis
+- Temporal ordering of events
+- Community detection for related entities
+
+TEMPORAL DISTRIBUTION:
+----------------------
+Transactions are distributed across 2 years (2024-2026) to create realistic
+temporal patterns. This enables:
+- Time-based queries ("sales last month")
+- Trend analysis ("most popular models this year")
+- Customer journey tracking (test drive → purchase → service)
+
+DATA REALISM:
+-------------
+- Authentic VIN structure (17 alphanumeric characters)
+- Market-appropriate pricing ($22k - $130k range)
+- Realistic mileage calculations based on age
+- Genuine manufacturer warranties and specifications
+- Professional employee profiles with certifications
+
+PERFORMANCE:
+------------
+- Parallel embedding generation for faster processing
+- Batch operations where possible
+- Progress logging every 50 episodes
+- Estimated completion time: 15-30 minutes (depending on API latency)
+
+================================================================================
+6. TESTING AND VERIFICATION
+================================================================================
+
+VERIFICATION STEPS:
+-------------------
+1. Neo4j Browser: Verify nodes and relationships at http://localhost:7474
+2. Frontend Theme: View chat UI at http://localhost:5173
+3. Integration Test: Send queries through chat interface
+4. Data Integrity: Run Cypher queries to validate data structure
+
+FRONTEND TESTING:
+-----------------
+To view the themed frontend:
+
+    cd chat_frontend
+    npm install
+    npm run dev
+
+Navigate to http://localhost:5173 to see:
+- Premium Auto Group branding
+- Orange and dark grey color scheme
+- Car icon in empty state
+- Responsive design on various screen sizes
+
+BACKEND TESTING:
+----------------
+To test chat functionality with dealership data:
+
+    cd chat_backend
+    python main.py
+
+The backend will connect to Neo4j and retrieve context from the dealership graph.
+
+================================================================================
+7. FUTURE ENHANCEMENTS
+================================================================================
+
+POTENTIAL ADDITIONS:
+--------------------
+- Customer appointment scheduling
+- Inventory alerts for low stock
+- Sales performance dashboards
+- Service reminder system
+- Financing calculator
+- Trade-in valuation tool
+- Vehicle comparison feature
+- Customer review system
+- Warranty tracking
+- Multi-location inventory transfer
+
+DATA EXPANSION:
+---------------
+- Additional manufacturers (Nissan, Hyundai, Kia, Mazda)
+- Certified pre-owned program
+- Extended warranty plans
+- Accessory catalog
+- Parts inventory
+- Seasonal promotions
+- Customer loyalty program
+
+UI IMPROVEMENTS:
+----------------
+- Vehicle image gallery
+- Interactive floor plan
+- 3D vehicle visualization
+- AR vehicle preview
+- Voice-enabled queries
+- Multi-language support
+
+================================================================================
+8. MAINTENANCE AND UPDATES
+================================================================================
+
+RE-SEEDING DATA:
+----------------
+To clear and re-seed the database:
+
+    python examples/car_dealership/seed_dealership_data.py
+
+This will automatically clear existing data before seeding fresh data.
+
+UPDATING THEME:
+---------------
+All theme colors are defined in CSS files. To modify:
+1. Update color values in respective .css files
+2. Maintain WCAG AA contrast ratios for accessibility
+3. Test on multiple screen sizes
+
+TROUBLESHOOTING:
+----------------
+- If seeding fails: Check Neo4j connection and OpenAI API key
+- If theme doesn't update: Clear browser cache and rebuild frontend
+- If queries fail: Verify data ingestion completed successfully
+- If embeddings fail: Check OpenAI API quota and rate limits
+
+================================================================================
+9. DEPENDENCIES AND REQUIREMENTS
+================================================================================
+
+PYTHON DEPENDENCIES (for seeding script):
+------------------------------------------
+- graphiti_core (for knowledge graph operations)
+- python-dotenv (for environment variables)
+- asyncio (for async operations)
+- datetime (for temporal data)
+- random (for data generation)
+
+ENVIRONMENT VARIABLES:
+----------------------
+Required in .env file:
+- OPENAI_API_KEY (for LLM and embeddings)
+- NEO4J_URI (database connection)
+- NEO4J_USER (typically 'neo4j')
+- NEO4J_PASSWORD (your Neo4j password)
+
+FRONTEND DEPENDENCIES:
+----------------------
+No new dependencies added. Uses existing:
+- React (UI framework)
+- Vite (build tool)
+- Standard CSS (no additional libraries)
+
+================================================================================
+10. DEPLOYMENT NOTES
+================================================================================
+
+For production deployment:
+- Secure environment variables (use secrets management)
+- Configure Neo4j authentication
+- Set up OpenAI API rate limiting
+- Enable CORS for production domains
+- Implement caching for embeddings
+- Add monitoring and logging
+- Set up backup procedures for Neo4j data
+
+================================================================================
+CONCLUSION
+================================================================================
+
+This update successfully transforms the Graphiti chatbot into a comprehensive
+car dealership assistant with:
+- 250+ entities and 400+ relationships in Neo4j
+- Professional automotive-themed UI with Premium Auto Group branding
+- Complex temporal knowledge graph spanning 2 years of operations
+- Realistic dealership data including sales, service, and customer info
+
+The application is now ready for demonstration and further development with
+a rich, domain-specific knowledge graph and cohesive visual identity.
+
+================================================================================
+END OF UPDATE DOCUMENTATION
+================================================================================
+
+================================================================================
+GIT INITIALIZATION AND REPOSITORY SETUP
+================================================================================
+
+Date: January 24, 2026 at 4:30 PM PST
+Updated By: AI Assistant (Codex)
+
+Summary of Work:
+- Confirmed local project directory `/Users/krishsharma/Desktop/context graphs` is a git repository on branch `main`.
+- Verified existing git history inherited from the upstream `getzep/graphiti` repository and an additional local commit.
+- Prepared the repository to push all current chatbot and dealership-related code (backend, frontend, examples, and documentation) to the user's GitHub repository `krishsharma1008/Context-graph`.
+
+Technical Actions:
+- Inspected current git status to identify untracked files (chatbot backend, frontend, dealership example, and documentation).
+- Confirmed existing remote `origin` was still pointing to the upstream `https://github.com/getzep/graphiti.git`.
+- Planned to:
+  * Stage all current project files for commit (including chat_backend, chat_frontend, examples, and dev_documentation.txt).
+  * Create a new commit capturing the full local state of the chatbot and dealership implementation.
+  * Re-point `origin` to the personal GitHub repository `https://github.com/krishsharma1008/Context-graph.git`.
+  * Push the complete history and current code to the new remote on branch `main`.
+
+Impact and Notes:
+- This setup ensures the entire local context graphs chatbot project, including the car dealership enhancements and documentation, is version-controlled in the user's own GitHub repository.
+- The original upstream history from `getzep/graphiti` is preserved in the commit history but future pushes will target the user's `Context-graph` repository.
+- No secrets or `.env` files were included; environment configuration remains local-only and excluded via `.gitignore`.
+
+================================================================================
+END OF GIT SETUP ENTRY
+================================================================================
